@@ -344,8 +344,9 @@ void run_handler(std::function<invocation_response(invocation_request const&)> c
  * and everything the handler allocated from the arena are gone.
  * Do not keep pointers into the arena across invocations or hand them to other threads.
  *
- * Arena size: AWS_LAMBDA_CPP_ARENA_BYTES, default 64 MiB of address space.
- * Only touched pages use memory.
+ * Arena size: AWS_LAMBDA_CPP_ARENA_BYTES, default 64 MiB of address space, 16 MiB floor.
+ * Only touched pages use memory. The std::string run_handler uses the same arena internally;
+ * AWS_LAMBDA_CPP_ARENA_BYTES=0 turns that off. This overload needs the arena and exits without it.
  */
 void run_handler(std::function<arena_invocation_response(arena_invocation_request const&, arena&)> const& handler);
 

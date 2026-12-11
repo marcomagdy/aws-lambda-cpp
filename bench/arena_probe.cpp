@@ -183,6 +183,10 @@ int main(int argc, char** argv)
             lambda = true;
         }
     }
+    // Inside Lambda (or the emulator) the Runtime API is there. Serve it.
+    if (getenv("AWS_LAMBDA_RUNTIME_API")) {
+        lambda = true;
+    }
     if (!lambda) {
         puts(report(touch_mb, max_gb).c_str());
         return 0;

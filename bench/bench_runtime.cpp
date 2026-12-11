@@ -101,7 +101,8 @@ pid_t start_server(options const& o, int* port)
 
 void run_once(options const& o)
 {
-    if (o.api == "legacy") {
+    // heap: the std::string API with the arena off. Close to the pre-arena runtime.
+    if (o.api == "legacy" || o.api == "heap") {
         auto inner = bench::legacy_handler(o.handler);
         run_handler([&inner](invocation_request const& req) {
             g_entry[g_index] = take_mark();
@@ -234,6 +235,9 @@ char const* k_header = "| label | api | handler | payload B | rt p50 us | rt p99
 int main(int argc, char** argv)
 {
     options o = parse(argc, argv);
+    if (o.api == "heap") {
+        setenv("AWS_LAMBDA_CPP_ARENA_BYTES", "0", 1);
+    }
     FILE* out = o.out.empty() ? stdout : fopen(o.out.c_str(), "a");
     if (!out) {
         perror("fopen");

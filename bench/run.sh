@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the benchmark matrix. Writes bench/results/<label>.md
 # usage: bench/run.sh <build-dir> <label> [api...]
-#   api: legacy (default) and/or arena
+#   api: legacy (default), heap (legacy with the arena off), arena
 # env: QUICK=1 for a short smoke run, REPS=n (default 5)
 set -euo pipefail
 build=${1:?build dir}
@@ -24,7 +24,7 @@ count_for() { # enough turns for stable numbers, bounded time for big payloads
 {
     echo "# $label"
     echo
-    echo "- commit: $(git -C "$here" rev-parse --short HEAD)$(git -C "$here" diff --quiet || echo '-dirty')"
+    echo "- commit: $(git -C "$here" rev-parse --short HEAD 2>/dev/null || echo unknown)$(git -C "$here" diff --quiet 2>/dev/null || echo '-dirty')"
     echo "- host: $(uname -srm), $(nproc) cpus, $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)"
     echo "- reps: $reps (median of per-rep means; p50/p99 are per-rep percentiles, median across reps)"
     echo

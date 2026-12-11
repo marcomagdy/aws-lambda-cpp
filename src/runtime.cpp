@@ -795,12 +795,17 @@ static constexpr size_t min_arena_bytes = 16u << 20;
 static constexpr size_t default_arena_bytes = 64u << 20;
 
 // Address space only. Halves on failure, down to the floor. May come back invalid.
+// AWS_LAMBDA_CPP_ARENA_BYTES=0 turns it off: the std::string API then runs on the heap.
 static arena make_runtime_arena()
 {
     size_t want = default_arena_bytes;
     if (char const* env = std::getenv("AWS_LAMBDA_CPP_ARENA_BYTES")) {
         constexpr int base = 10;
         size_t const v = strtoull(env, nullptr, base);
+        if (v == 0 && env[0] == '0') {
+            logging::log_info(LOG_TAG, "Runtime arena disabled.");
+            return arena(0);
+        }
         if (v > 0) {
             want = v < min_arena_bytes ? min_arena_bytes : v;
         }

@@ -33,7 +33,9 @@ count_for() { # enough turns for stable numbers, bounded time for big payloads
 } > "$out"
 "$bin" --header --out "$out"
 for api in "${apis[@]}"; do
-    for h in noop echo work; do
+    handlers=(noop echo work)
+    [[ $api == arena ]] && handlers+=(work_arena) # mode 2: handler allocates from the arena
+    for h in "${handlers[@]}"; do
         for p in "${payloads[@]}"; do
             c=$(count_for "$p")
             "$bin" --api "$api" --handler "$h" --payload "$p" --count "$c" --reps "$reps" \

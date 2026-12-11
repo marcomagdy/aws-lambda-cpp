@@ -12,6 +12,7 @@ option(ENABLE_BENCHMARKS "Builds the runtime benchmarks in bench/." OFF)
 add_library(${PROJECT_NAME}
     "src/logging.cpp"
     "src/runtime.cpp"
+    "src/arena.cpp"
     "src/backward.cpp"
     "${CMAKE_CURRENT_BINARY_DIR}/version.cpp"
     )
@@ -121,6 +122,7 @@ install(FILES
     "include/aws/lambda-runtime/runtime.h"
     "include/aws/lambda-runtime/version.h"
     "include/aws/lambda-runtime/outcome.h"
+    "include/aws/lambda-runtime/arena.h"
     DESTINATION "include/aws/lambda-runtime")
 
 install(FILES "include/aws/logging/logging.h"

@@ -12,7 +12,8 @@ FetchContent_MakeAvailable(gtest)
 
 add_executable(unit_tests
     unit/thread_local_curl_test.cpp
-    unit/unit_tests.cpp)
+    unit/unit_tests.cpp
+    unit/arena_tests.cpp)
 target_link_libraries(unit_tests PRIVATE gtest_main aws-lambda-runtime)
 
 include(GoogleTest)

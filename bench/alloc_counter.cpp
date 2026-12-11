@@ -8,7 +8,17 @@ std::atomic<uint64_t> g_alloc_count{0};
 std::atomic<uint64_t> g_alloc_bytes{0};
 } // namespace bench
 
-#if defined(__GLIBC__)
+#if defined(__has_feature)
+#    if __has_feature(address_sanitizer)
+#        define BENCH_NO_COUNTER 1
+#    endif
+#endif
+#if defined(__SANITIZE_ADDRESS__)
+#    define BENCH_NO_COUNTER 1
+#endif
+
+// ASan owns malloc. Counts read zero there.
+#if defined(__GLIBC__) && !defined(BENCH_NO_COUNTER)
 extern "C" {
 void* __libc_malloc(size_t);
 void* __libc_calloc(size_t, size_t);

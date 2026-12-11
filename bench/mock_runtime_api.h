@@ -97,19 +97,26 @@ static size_t find_content_length(char const* hdr, size_t len)
     return 0;
 }
 
+struct serve_result {
+    long posted = 0;
+    long errors = 0; // bad path, wrong request id, or echo mismatch
+};
+
 // Serve one connection at a time until `count` invocations are posted and the client leaves.
-inline void serve(int listen_fd, std::string const& payload, long count, long* posted_out = nullptr)
+// verify_echo: every posted body must equal the payload.
+inline serve_result serve(int listen_fd, std::string const& payload, long count, bool verify_echo = false)
 {
+    serve_result result;
+    char expect_path[160];
     std::vector<char> buf(1 << 20);
     long served = 0;
-    long posted = 0;
     int failed = 0;
     char head[1024];
 
     for (;;) {
         int c = accept(listen_fd, nullptr, nullptr);
         if (c < 0) {
-            return;
+            return result;
         }
         int one = 1;
         setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
@@ -130,17 +137,45 @@ inline void serve(int listen_fd, std::string const& payload, long count, long* p
             size_t hdr_len = static_cast<size_t>(end - buf.data()) + 4;
             size_t body_len = find_content_length(buf.data(), hdr_len);
             bool is_get = memcmp(buf.data(), "GET ", 4) == 0;
+            bool check_body = false;
+            if (!is_get) {
+                // The post must name the invocation we just served.
+                int pl = snprintf(
+                    expect_path,
+                    sizeof expect_path,
+                    "POST /2018-06-01/runtime/invocation/8476a536-e9f4-11e8-9739-%012ld/response ",
+                    served - 1);
+                if (memcmp(buf.data(), expect_path, static_cast<size_t>(pl)) != 0) {
+                    ++result.errors;
+                }
+                check_body = verify_echo;
+                if (check_body && body_len != payload.size()) {
+                    ++result.errors;
+                    check_body = false;
+                }
+            }
 
-            // Discard the body. It may sit partly in the buffer already.
+            // Read past the body, checking it if asked. It may sit partly in the buffer already.
             size_t in_buf = have - hdr_len;
             size_t take = std::min(in_buf, body_len);
+            if (check_body && memcmp(buf.data() + hdr_len, payload.data(), take) != 0) {
+                ++result.errors;
+                check_body = false;
+            }
+            size_t got = take;
             size_t left = body_len - take;
             while (left > 0) {
                 ssize_t n = read(c, buf.data(), std::min(left, buf.size()));
                 if (n <= 0) {
                     goto closed;
                 }
-                left -= static_cast<size_t>(n);
+                size_t const un = static_cast<size_t>(n);
+                if (check_body && memcmp(buf.data(), payload.data() + got, un) != 0) {
+                    ++result.errors;
+                    check_body = false;
+                }
+                got += un;
+                left -= un;
             }
             // Keep anything past this request.
             size_t consumed = hdr_len + take;
@@ -154,7 +189,8 @@ inline void serve(int listen_fd, std::string const& payload, long count, long* p
 
             if (is_get) {
                 if (served >= count) {
-                    static char const fail[] = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\nContent-Length: 0\r\n\r\n";
+                    static char const fail[] = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: "
+                                               "text/plain\r\nContent-Length: 0\r\n\r\n";
                     iovec v{const_cast<char*>(fail), sizeof fail - 1};
                     if (!write_all(c, &v, 1)) {
                         goto closed;
@@ -196,10 +232,10 @@ inline void serve(int listen_fd, std::string const& payload, long count, long* p
                 }
             }
             else {
-                ++posted;
-                static char const ok[] =
-                    "HTTP/1.1 202 Accepted\r\nContent-Type: application/json\r\nContent-Length: 16\r\n\r\n"
-                    "{\"status\":\"OK\"}\n";
+                ++result.posted;
+                static char const ok[] = "HTTP/1.1 202 Accepted\r\nContent-Type: application/json\r\nContent-Length: "
+                                         "16\r\n\r\n"
+                                         "{\"status\":\"OK\"}\n";
                 iovec v{const_cast<char*>(ok), sizeof ok - 1};
                 if (!write_all(c, &v, 1)) {
                     goto closed;
@@ -209,10 +245,7 @@ inline void serve(int listen_fd, std::string const& payload, long count, long* p
     closed:
         close(c);
         if (served >= count) {
-            if (posted_out) {
-                *posted_out = posted;
-            }
-            return;
+            return result;
         }
     }
 }

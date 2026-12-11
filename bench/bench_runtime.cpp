@@ -88,7 +88,11 @@ pid_t start_server(options const& o, int* port)
     pid_t pid = fork();
     if (pid == 0) {
         std::string payload = bench::make_payload(o.payload);
-        bench::serve(fd, payload, o.count);
+        bench::serve_result r = bench::serve(fd, payload, o.count, o.handler == "echo");
+        if (r.errors || r.posted != o.count) {
+            fprintf(stderr, "mock: %ld posted, %ld errors\n", r.posted, r.errors);
+            _exit(1);
+        }
         _exit(0);
     }
     close(fd);
@@ -139,8 +143,13 @@ rep_result measure(options const& o)
 
     run_once(o);
 
-    kill(server, SIGTERM);
-    waitpid(server, nullptr, 0);
+    // The mock exits after the runtime's last poll. Non-zero means a bad response.
+    int status = 0;
+    waitpid(server, &status, 0);
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        fprintf(stderr, "mock runtime api reported errors\n");
+        exit(4);
+    }
 
     if (g_index != static_cast<size_t>(o.count)) {
         fprintf(stderr, "only %zu of %ld invocations ran\n", g_index, o.count);
@@ -186,15 +195,24 @@ options parse(int argc, char** argv)
     for (int i = 1; i < argc; i++) {
         std::string k = argv[i];
         auto val = [&]() -> char const* { return i + 1 < argc ? argv[++i] : ""; };
-        if (k == "--handler") o.handler = val();
-        else if (k == "--api") o.api = val();
-        else if (k == "--label") o.label = val();
-        else if (k == "--out") o.out = val();
-        else if (k == "--payload") o.payload = strtoul(val(), nullptr, 10);
-        else if (k == "--count") o.count = strtol(val(), nullptr, 10);
-        else if (k == "--warmup") o.warmup = strtol(val(), nullptr, 10);
-        else if (k == "--reps") o.reps = atoi(val());
-        else if (k == "--header") o.header = true;
+        if (k == "--handler")
+            o.handler = val();
+        else if (k == "--api")
+            o.api = val();
+        else if (k == "--label")
+            o.label = val();
+        else if (k == "--out")
+            o.out = val();
+        else if (k == "--payload")
+            o.payload = strtoul(val(), nullptr, 10);
+        else if (k == "--count")
+            o.count = strtol(val(), nullptr, 10);
+        else if (k == "--warmup")
+            o.warmup = strtol(val(), nullptr, 10);
+        else if (k == "--reps")
+            o.reps = atoi(val());
+        else if (k == "--header")
+            o.header = true;
         else {
             fprintf(stderr, "unknown flag %s\n", k.c_str());
             exit(2);
@@ -206,7 +224,8 @@ options parse(int argc, char** argv)
     return o;
 }
 
-char const* k_header = "| label | api | handler | payload B | rt p50 us | rt p99 us | rt cpu us | rt allocs | rt alloc B "
+char const* k_header = "| label | api | handler | payload B | rt p50 us | rt p99 us | rt cpu us | rt allocs | rt alloc "
+                       "B "
                        "| h p50 us | h cpu us | h allocs | h alloc B | loop us | maxrss KB |\n"
                        "|---|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n";
 
@@ -231,7 +250,8 @@ int main(int argc, char** argv)
     }
     auto med = [&](double rep_result::*f) {
         std::vector<double> v;
-        for (auto const& r : reps) v.push_back(r.*f);
+        for (auto const& r : reps)
+            v.push_back(r.*f);
         return median(v);
     };
     rusage ru;
